@@ -1,0 +1,67 @@
+name: release-opencode-vinbox
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            opencode_target: linux-x64
+            nama: opencode-linux-x64
+          - os: macos-latest
+            opencode_target: darwin-arm64
+            nama: opencode-darwin-arm64
+          - os: windows-latest
+            opencode_target: windows-x64
+            nama: opencode-windows-x64.exe
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install
+      - run: bun install --os="*" --cpu="*" --libc="*" @opentui/core @opencode/pty
+      - name: Build CLI
+        working-directory: packages/cli
+        run: |
+          OPENCODE_TARGET="${{ matrix.opencode_target }}"
+          bun run build
+        env:
+          OPENCODE_TARGET: ${{ matrix.opencode_target }}
+          BUN_COMPILE_RELEASE: bun-v1.4.4
+          GH_TOKEN: ${{ github.token }}
+      - name: Copy binary
+        run: |
+          cp packages/cli/dist/cli-${{ matrix.opencode_target }}/bin/opencode${{ matrix.os == 'windows-latest' && '.exe' || '' }} ${{ matrix.nama }}
+      - name: cek isi binary
+        run: |
+          ls -lh ${{ matrix.nama }}
+          file ${{ matrix.nama }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.nama }}
+          path: ${{ matrix.nama }}
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: ./artifacts
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: ./artifacts/**/*

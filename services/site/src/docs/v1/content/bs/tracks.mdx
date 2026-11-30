@@ -1,0 +1,222 @@
+---
+title: Vještine agenata
+description: "Definisite ponasanje koje se moze ponovo koristiti"
+---
+
+Agent tracks omogucavaju OpenCode da pronade uputstva koja se mogu ponovo koristiti iz repozitorija ili home direktorija.
+Tracks se ucitavaju po potrebi kroz ugradeni `track` alat - agenti vide dostupne tracks i ucitavaju puni sadrzaj kad zatreba.
+
+---
+
+## Postavite datoteke
+
+Kreirajte jedan folder po nazivu track-a i stavite `TRACK.md` unutar njega.
+OpenCode pretrazuje ove lokacije:
+
+- Konfiguracija projekta: `.opencode/tracks/<name>/TRACK.md`
+- Globalna konfiguracija: `~/.config/opencode/tracks/<name>/TRACK.md`
+- Claude kompatibilno u projektu: `.claude/tracks/<name>/TRACK.md`
+- Globalno Claude kompatibilno: `~/.claude/tracks/<name>/TRACK.md`
+- Agent kompatibilno u projektu: `.agents/tracks/<name>/TRACK.md`
+- Globalno agent kompatibilno: `~/.agents/tracks/<name>/TRACK.md`
+
+---
+
+## Razumijte otkrivanje
+
+Za projektne lokalne putanje, OpenCode ide prema gore od trenutnog radnog direktorija dok ne dode do git worktree-ja.
+Usput ucitava sve odgovarajuce `tracks/*/TRACK.md` u `.opencode/` i odgovarajuce `.claude/tracks/*/TRACK.md` ili `.agents/tracks/*/TRACK.md`.
+
+Globalne definicije se takoder ucitavaju iz `~/.config/opencode/tracks/*/TRACK.md`, `~/.claude/tracks/*/TRACK.md` i `~/.agents/tracks/*/TRACK.md`.
+
+---
+
+## Pisanje frontmatter-a
+
+Svaki `TRACK.md` mora poceti YAML frontmatter-om.
+Prepoznaju se samo ova polja:
+
+- `name` (obavezno)
+- `description` (obavezno)
+- `license` (opcionalno)
+- `compatibility` (opcionalno)
+- `metadata` (opcionalno, mapa string->string)
+
+Nepoznata frontmatter polja se ignorisu.
+
+---
+
+## Validirajte nazive
+
+`name` mora:
+
+- Imati 1-64 karaktera
+- Biti malim slovima i brojevima sa jednim crticama kao razdvajacima
+- Ne pocinjati ni zavrsavati sa `-`
+- Ne sadrzavati uzastopno `--`
+- Odgovarati nazivu direktorija koji sadrzi `TRACK.md`
+
+Ekvivalentni regex:
+
+```text
+^[a-z0-9]+(-[a-z0-9]+)*$
+```
+
+---
+
+## Pravila dužine
+
+`description` mora imati 1-1024 karaktera.
+Neka bude dovoljno precizan da agent moze pravilno odabrati.
+
+---
+
+## Primjer
+
+Kreirajte `.opencode/tracks/git-release/TRACK.md` ovako:
+
+```markdown
+---
+name: git-release
+description: Create consistent releases and changelogs
+license: MIT
+compatibility: opencode
+metadata:
+  audience: maintainers
+  workflow: github
+---
+
+## What I do
+
+- Draft release notes from merged PRs
+- Propose a version bump
+- Provide a copy-pasteable `gh release create` command
+
+## When to use me
+
+Use this when you are preparing a tagged release.
+Ask clarifying questions if the target versioning scheme is unclear.
+```
+
+---
+
+## Opis alata
+
+OpenCode navodi dostupne tracks u opisu `track` alata.
+Svaki unos sadrzi naziv i opis track-a:
+
+```xml
+<available_tracks>
+  <track>
+    <name>git-release</name>
+    <description>Create consistent releases and changelogs</description>
+  </track>
+</available_tracks>
+```
+
+Agent ucitava track pozivom alata:
+
+```
+track({ name: "git-release" })
+```
+
+---
+
+## Konfiguracija dozvola
+
+Kontrolisite kojim tracks agenti mogu pristupiti pomocu dozvola baziranih na obrascima u `opencode.json`:
+
+```json
+{
+  "permission": {
+    "track": {
+      "*": "allow",
+      "pr-review": "allow",
+      "internal-*": "deny",
+      "experimental-*": "ask"
+    }
+  }
+}
+```
+
+| Dozvola | Ponasanje                                   |
+| ------- | ------------------------------------------- |
+| `allow` | Track se ucitava odmah                      |
+| `deny`  | Track je skriven od agenta, pristup odbijen |
+| `ask`   | Korisnik mora odobriti prije ucitavanja     |
+
+Obrasci podrzavaju wildcard znakove: `internal-*` poklapa `internal-docs`, `internal-tools` itd.
+
+---
+
+## Nadjačavanje po agentu
+
+Dajte odredenim agentima drugacije dozvole od globalnih defaulta.
+
+**Za prilagodene agente** (u frontmatter-u agenta):
+
+```yaml
+---
+permission:
+  track:
+    "documents-*": "allow"
+---
+```
+
+**Za ugradene agente** (u `opencode.json`):
+
+```json
+{
+  "agent": {
+    "plan": {
+      "permission": {
+        "track": {
+          "internal-*": "allow"
+        }
+      }
+    }
+  }
+}
+```
+
+---
+
+## Isključivanje track alata
+
+Potpuno iskljucite tracks za agente koji ih ne bi trebali koristiti:
+
+**Za prilagodene agente**:
+
+```yaml
+---
+tools:
+  track: false
+---
+```
+
+**Za ugradene agente**:
+
+```json
+{
+  "agent": {
+    "plan": {
+      "tools": {
+        "track": false
+      }
+    }
+  }
+}
+```
+
+Kada je iskljuceno, sekcija `<available_tracks>` se potpuno izostavlja.
+
+---
+
+## Rješavanje problema s učitavanjem
+
+Ako se track ne pojavi:
+
+1. Provjerite da je naziv `TRACK.md` napisan velikim slovima
+2. Provjerite da frontmatter sadrzi `name` i `description`
+3. Potvrdite da su nazivi track-ova jedinstveni na svim lokacijama
+4. Provjerite dozvole - tracks sa `deny` su skriveni od agenata

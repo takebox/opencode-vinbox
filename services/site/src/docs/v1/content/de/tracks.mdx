@@ -1,0 +1,222 @@
+---
+title: Agenten-Tracks
+description: "Definiere wiederverwendbares Verhalten ueber TRACK.md"
+---
+
+Agent Tracks erlauben OpenCode, wiederverwendbare Anweisungen aus deinem Repo oder Home-Verzeichnis zu finden.
+Sie werden bei Bedarf ueber das native `track`-Tool geladen, wenn ein Agent sie wirklich braucht.
+
+---
+
+## Dateien platzieren
+
+Erstelle pro Track-Namen einen Ordner und lege dort eine `TRACK.md` ab.
+OpenCode sucht in folgenden Pfaden:
+
+- Project config: `.opencode/tracks/<name>/TRACK.md`
+- Global config: `~/.config/opencode/tracks/<name>/TRACK.md`
+- Project Claude-compatible: `.claude/tracks/<name>/TRACK.md`
+- Global Claude-compatible: `~/.claude/tracks/<name>/TRACK.md`
+- Project agent-compatible: `.agents/tracks/<name>/TRACK.md`
+- Global agent-compatible: `~/.agents/tracks/<name>/TRACK.md`
+
+---
+
+## Discovery verstehen
+
+Bei projektlokalen Pfaden laeuft OpenCode vom aktuellen Verzeichnis nach oben bis zum Git-Worktree.
+Dabei werden passende `tracks/*/TRACK.md` in `.opencode/` sowie passende Dateien unter `.claude/tracks/*/TRACK.md` und `.agents/tracks/*/TRACK.md` geladen.
+
+Globale Definitionen kommen zusaetzlich aus `~/.config/opencode/tracks/*/TRACK.md`, `~/.claude/tracks/*/TRACK.md` und `~/.agents/tracks/*/TRACK.md`.
+
+---
+
+## Frontmatter schreiben
+
+Jede `TRACK.md` muss mit YAML-Frontmatter beginnen.
+Nur diese Felder werden ausgewertet:
+
+- `name` (erforderlich)
+- `description` (erforderlich)
+- `license` (optional)
+- `compatibility` (optional)
+- `metadata` (optional, String-zu-String-Map)
+
+Unbekannte Frontmatter-Felder werden ignoriert.
+
+---
+
+## Namen validieren
+
+`name` muss:
+
+- 1-64 Zeichen lang sein
+- nur Kleinbuchstaben und Ziffern mit einzelnen Bindestrichen enthalten
+- nicht mit `-` beginnen oder enden
+- kein `--` enthalten
+- zum Verzeichnisnamen passen, in dem `TRACK.md` liegt
+
+Entsprechender Regex:
+
+```text
+^[a-z0-9]+(-[a-z0-9]+)*$
+```
+
+---
+
+## Längenregeln beachten
+
+`description` muss 1-1024 Zeichen lang sein.
+Formuliere sie so konkret, dass Agenten den Track eindeutig auswaehlen koennen.
+
+---
+
+## Beispiel verwenden
+
+Erstelle `.opencode/tracks/git-release/TRACK.md` zum Beispiel so:
+
+```markdown
+---
+name: git-release
+description: Create consistent releases and changelogs
+license: MIT
+compatibility: opencode
+metadata:
+  audience: maintainers
+  workflow: github
+---
+
+## What I do
+
+- Draft release notes from merged PRs
+- Propose a version bump
+- Provide a copy-pasteable `gh release create` command
+
+## When to use me
+
+Use this when you are preparing a tagged release.
+Ask clarifying questions if the target versioning scheme is unclear.
+```
+
+---
+
+## Tool-Beschreibung erkennen
+
+OpenCode listet verfuegbare Tracks in der Beschreibung des `track`-Tools.
+Jeder Eintrag enthaelt Namen und Beschreibung:
+
+```xml
+<available_tracks>
+  <track>
+    <name>git-release</name>
+    <description>Create consistent releases and changelogs</description>
+  </track>
+</available_tracks>
+```
+
+Der Agent laedt einen Track per Tool-Aufruf:
+
+```
+track({ name: "git-release" })
+```
+
+---
+
+## Berechtigungen konfigurieren
+
+Steuere in `opencode.json` per Muster, auf welche Tracks Agenten zugreifen duerfen:
+
+```json
+{
+  "permission": {
+    "track": {
+      "*": "allow",
+      "pr-review": "allow",
+      "internal-*": "deny",
+      "experimental-*": "ask"
+    }
+  }
+}
+```
+
+| Berechtigung | Verhalten                                |
+| ------------ | ---------------------------------------- |
+| `allow`      | Track wird sofort geladen                |
+| `deny`       | Track ist fuer Agenten versteckt         |
+| `ask`        | Vor dem Laden wird nach Freigabe gefragt |
+
+Muster unterstuetzen Wildcards: `internal-*` passt z. B. auf `internal-docs` oder `internal-tools`.
+
+---
+
+## Pro Agent überschreiben
+
+Du kannst einzelnen Agenten andere Berechtigungen als die globalen Defaults geben.
+
+**Fuer benutzerdefinierte Agenten** (im Frontmatter):
+
+```yaml
+---
+permission:
+  track:
+    "documents-*": "allow"
+---
+```
+
+**Fuer eingebaute Agenten** (in `opencode.json`):
+
+```json
+{
+  "agent": {
+    "plan": {
+      "permission": {
+        "track": {
+          "internal-*": "allow"
+        }
+      }
+    }
+  }
+}
+```
+
+---
+
+## Track-Tool deaktivieren
+
+Deaktiviere Tracks komplett fuer Agenten, die sie nicht nutzen sollen:
+
+**Fuer benutzerdefinierte Agenten**:
+
+```yaml
+---
+tools:
+  track: false
+---
+```
+
+**Fuer eingebaute Agenten**:
+
+```json
+{
+  "agent": {
+    "plan": {
+      "tools": {
+        "track": false
+      }
+    }
+  }
+}
+```
+
+Wenn deaktiviert, wird der Abschnitt `<available_tracks>` komplett weggelassen.
+
+---
+
+## Fehlerbehebung beim Laden
+
+Wenn ein Track nicht auftaucht:
+
+1. Pruefe, ob `TRACK.md` exakt in Grossbuchstaben geschrieben ist
+2. Pruefe, ob Frontmatter `name` und `description` enthaelt
+3. Stelle sicher, dass Track-Namen ueber alle Orte hinweg eindeutig sind
+4. Pruefe Berechtigungen - Tracks mit `deny` sind fuer Agenten unsichtbar

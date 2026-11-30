@@ -1,0 +1,222 @@
+---
+title: "Umiejętności Agenta"
+description: "Definiuj powtarzalne zachowania za pomocą definicji TRACK.md"
+---
+
+Umiejętności agenta pozwalają opencode odkryć instrukcje wielokrotnego użytku z repozytorium lub katalogu domowego.
+Umiejętności są ładowane na żądanie za pośrednictwem natywnego narzędzia `track` — agenci widzą dostępne umiejętności i w razie potrzeby mogą załadować pełną zawartość.
+
+---
+
+## Lokalizacja plików
+
+Utwórz jeden folder na nazwę umiejętności i umieść w nim `TRACK.md`.
+opencode przeszukuje te lokalizacje:
+
+- Project config: `.opencode/tracks/<name>/TRACK.md`
+- Global config: `~/.config/opencode/tracks/<name>/TRACK.md`
+- Project Claude-compatible: `.claude/tracks/<name>/TRACK.md`
+- Global Claude-compatible: `~/.claude/tracks/<name>/TRACK.md`
+- Project agent-compatible: `.agents/tracks/<name>/TRACK.md`
+- Global agent-compatible: `~/.agents/tracks/<name>/TRACK.md`
+
+---
+
+## Zrozumienie wykrywania
+
+W przypadku ścieżek lokalnych projektu opencode przechodzi od bieżącego katalogu roboczego, aż dotrze do drzewa roboczego git.
+Ładuje po drodze dowolne pasujące `tracks/*/TRACK.md` w `.opencode/` i dowolne pasujące `.claude/tracks/*/TRACK.md` lub `.agents/tracks/*/TRACK.md`.
+
+Ładowane są także definicje globalne z `~/.config/opencode/tracks/*/TRACK.md`, `~/.claude/tracks/*/TRACK.md` i `~/.agents/tracks/*/TRACK.md`.
+
+---
+
+## Tworzenie frontmatter
+
+Każdy `TRACK.md` musi zaczynać się od treści YAML.
+Rozpoznawane są tylko te pola:
+
+- `name` (wymagane)
+- `description` (wymagane)
+- `license` (opcjonalnie)
+- `compatibility` (opcjonalnie)
+- `metadata` (opcjonalnie, mapa string-to-string)
+
+Nieznane pola frontmatter są ignorowane.
+
+---
+
+## Walidacja nazw
+
+`name` musi:
+
+- Mieć od 1 do 64 znaków
+- Należy używać małych liter alfanumerycznych i oddzielać je pojedynczym łącznikiem
+- Nie zaczyna się ani nie kończy na `-`
+- Nie może zawierać następujących po sobie `--`
+- Dopasuj nazwę katalogu zawierającą `TRACK.md`
+
+Odpowiednik wyrażenia regularnego:
+
+```text
+^[a-z0-9]+(-[a-z0-9]+)*$
+```
+
+---
+
+## Zasady dotyczące długości
+
+`description` musi mieć od 1 do 1024 znaków.
+Zadbaj o to, aby agent mógł dokonać prawidłowego wyboru.
+
+---
+
+## Przykład użycia
+
+Utwórz `.opencode/tracks/git-release/TRACK.md` w ten sposób:
+
+```markdown
+---
+name: git-release
+description: Create consistent releases and changelogs
+license: MIT
+compatibility: opencode
+metadata:
+  audience: maintainers
+  workflow: github
+---
+
+## What I do
+
+- Draft release notes from merged PRs
+- Propose a version bump
+- Provide a copy-pasteable `gh release create` command
+
+## When to use me
+
+Use this when you are preparing a tagged release.
+Ask clarifying questions if the target versioning scheme is unclear.
+```
+
+---
+
+## Opis narzędzia
+
+opencode wymienia dostępne umiejętności w opisie narzędzia `track`.
+Każdy wpis zawiera nazwę i opis umiejętności:
+
+```xml
+<available_tracks>
+  <track>
+    <name>git-release</name>
+    <description>Create consistent releases and changelogs</description>
+  </track>
+</available_tracks>
+```
+
+Agent ładuje umiejętność wywołując narzędzie:
+
+```
+track({ name: "git-release" })
+```
+
+---
+
+## Konfiguracja uprawnień
+
+Kontroluj, do których umiejętności agenci mogą uzyskać dostęp, używając uprawnień opartych na wzorcach w `opencode.json`:
+
+```json
+{
+  "permission": {
+    "track": {
+      "*": "allow",
+      "pr-review": "allow",
+      "internal-*": "deny",
+      "experimental-*": "ask"
+    }
+  }
+}
+```
+
+| Permission | Behavior                                               |
+| ---------- | ------------------------------------------------------ |
+| `allow`    | Umiejętność ładuje się natychmiast                     |
+| `deny`     | Umiejętność ukryta przed agentem, dostęp odrzucony     |
+| `ask`      | Użytkownik proszony o zatwierdzenie przed załadowaniem |
+
+Wzorce obsługują symbole wieloznaczne: `internal-*` odpowiada `internal-docs`, `internal-tools` itd.
+
+---
+
+## Nadpisywanie dla agenta
+
+Nadaj konkretnym agentom inne uprawnienia niż globalne ustawienia domyślne.
+
+**Dla agentów niestandardowych** (w temacie agentów):
+
+```yaml
+---
+permission:
+  track:
+    "documents-*": "allow"
+---
+```
+
+**Dla agentów wbudowanych** (w `opencode.json`):
+
+```json
+{
+  "agent": {
+    "plan": {
+      "permission": {
+        "track": {
+          "internal-*": "allow"
+        }
+      }
+    }
+  }
+}
+```
+
+---
+
+## Wyłączanie narzędzia umiejętności
+
+Całkowicie wyłącz umiejętności agentów, którzy nie powinni ich używać:
+
+**Dla agentów niestandardowych** (w temacie agentów):
+
+```yaml
+---
+tools:
+  track: false
+---
+```
+
+**W przypadku agentów wbudowanych**:
+
+```json
+{
+  "agent": {
+    "plan": {
+      "tools": {
+        "track": false
+      }
+    }
+  }
+}
+```
+
+Jeśli opcja jest wyłączona, sekcja `<available_tracks>` jest całkowicie pomijana.
+
+---
+
+## Rozwiązywanie problemów z ładowaniem
+
+Jeśli umiejętność nie pojawi się:
+
+1. Sprawdź, czy `TRACK.md` jest napisane wielkimi literami
+2. Sprawdź, czy frontmatter zawiera `name` i `description`
+3. Upewnij się, że nazwy umiejętności są unikalne we wszystkich lokalizacjach
+4. Sprawdź uprawnienia — umiejętności z `deny` są ukryte przed agentami

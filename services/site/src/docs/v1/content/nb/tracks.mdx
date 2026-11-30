@@ -1,0 +1,222 @@
+---
+title: "Agentferdigheter"
+description: "Definer gjenbrukbar oppførsel via TRACK.md-definisjoner"
+---
+
+Agentferdigheter lar OpenCode oppdage gjenbrukbare instruksjoner fra repo- eller hjemmekatalogen din.
+Ferdigheter lastes inn på forespørsel via det innebygde `track`-verktøyet – agenter ser tilgjengelige ferdigheter og kan laste inn hele innholdet når det er nødvendig.
+
+---
+
+## Plasser filer
+
+Opprett én mappe per ferdighetsnavn og legg inn en `TRACK.md` i den.
+opencode søker etter disse stedene:
+
+- Prosjektkonfigurasjon: `.opencode/tracks/<name>/TRACK.md`
+- Global konfigurasjon: `~/.config/opencode/tracks/<name>/TRACK.md`
+- Prosjekt Claude-kompatibel: `.claude/tracks/<name>/TRACK.md`
+- Global Claude-kompatibel: `~/.claude/tracks/<name>/TRACK.md`
+- Prosjektagent-kompatibel: `.agents/tracks/<name>/TRACK.md`
+- Global agent-kompatibel: `~/.agents/tracks/<name>/TRACK.md`
+
+---
+
+## Forstå oppdagelsen
+
+For prosjektlokale stier går opencode opp fra din nåværende arbeidskatalog til den når git-arbeidstreet.
+Den laster alle matchende `tracks/*/TRACK.md` i `.opencode/` og alle matchende `.claude/tracks/*/TRACK.md` eller `.agents/tracks/*/TRACK.md` underveis.
+
+Globale definisjoner lastes også inn fra `~/.config/opencode/tracks/*/TRACK.md`, `~/.claude/tracks/*/TRACK.md` og `~/.agents/tracks/*/TRACK.md`.
+
+---
+
+## Skriv frontmatter
+
+Hver `TRACK.md` må starte med YAML frontmatter.
+Bare disse feltene gjenkjennes:
+
+- `name` (påkrevd)
+- `description` (påkrevd)
+- `license` (valgfritt)
+- `compatibility` (valgfritt)
+- `metadata` (valgfritt, streng-til-streng kart)
+
+Ukjente frontmatter-felt ignoreres.
+
+---
+
+## Bekreft navn
+
+`name` må:
+
+- Bestå av 1–64 tegn
+- Vær alfanumerisk med små bokstaver, adskilt med enkel bindestrek
+- Ikke begynne eller slutte med `-`
+- Ikke inneholde påfølgende `--`
+- Samsvare med katalognavnet som inneholder `TRACK.md`
+
+Ekvivalent regulært uttrykk:
+
+```text
+^[a-z0-9]+(-[a-z0-9]+)*$
+```
+
+---
+
+## Følg lengdereglene
+
+`description` må bestå av 1-1024 tegn.
+Hold det spesifikt nok til at agenten kan velge riktig.
+
+---
+
+## Bruk et eksempel
+
+Lag `.opencode/tracks/git-release/TRACK.md` slik:
+
+```markdown
+---
+name: git-release
+description: Create consistent releases and changelogs
+license: MIT
+compatibility: opencode
+metadata:
+  audience: maintainers
+  workflow: github
+---
+
+## What I do
+
+- Draft release notes from merged PRs
+- Propose a version bump
+- Provide a copy-pasteable `gh release create` command
+
+## When to use me
+
+Use this when you are preparing a tagged release.
+Ask clarifying questions if the target versioning scheme is unclear.
+```
+
+---
+
+## Forstå verktøybeskrivelsen
+
+opencode viser tilgjengelige ferdigheter i `track`-verktøybeskrivelsen.
+Hver oppføring inneholder ferdighetsnavnet og beskrivelsen:
+
+```xml
+<available_tracks>
+  <track>
+    <name>git-release</name>
+    <description>Create consistent releases and changelogs</description>
+  </track>
+</available_tracks>
+```
+
+Agenten laster inn en ferdighet ved å kalle verktøyet:
+
+```
+track({ name: "git-release" })
+```
+
+---
+
+## Konfigurer tillatelser
+
+Kontroller hvilke ferdigheter agenter har tilgang til ved å bruke mønsterbaserte tillatelser i `opencode.json`:
+
+```json
+{
+  "permission": {
+    "track": {
+      "*": "allow",
+      "pr-review": "allow",
+      "internal-*": "deny",
+      "experimental-*": "ask"
+    }
+  }
+}
+```
+
+| Tillatelse | Atferd                                      |
+| ---------- | ------------------------------------------- |
+| `allow`    | Ferdigheter lastes umiddelbart              |
+| `deny`     | Ferdighet skjult for agent, tilgang avvist  |
+| `ask`      | Bruker blir bedt om godkjenning før lasting |
+
+Mønstre støtter jokertegn: `internal-*` samsvarer med `internal-docs`, `internal-tools` osv.
+
+---
+
+## Overstyring per agent
+
+Gi spesifikke agenter andre tillatelser enn de globale standardinnstillingene.
+
+**For egendefinerte agenter** (i agent frontmatter):
+
+```yaml
+---
+permission:
+  track:
+    "documents-*": "allow"
+---
+```
+
+**For innebygde agenter** (i `opencode.json`):
+
+```json
+{
+  "agent": {
+    "plan": {
+      "permission": {
+        "track": {
+          "internal-*": "allow"
+        }
+      }
+    }
+  }
+}
+```
+
+---
+
+## Deaktiver ferdighetsverktøyet
+
+Deaktiver ferdigheter fullstendig for agenter som ikke bør bruke dem:
+
+**For egendefinerte agenter**:
+
+```yaml
+---
+tools:
+  track: false
+---
+```
+
+**For innebygde agenter**:
+
+```json
+{
+  "agent": {
+    "plan": {
+      "tools": {
+        "track": false
+      }
+    }
+  }
+}
+```
+
+Når den er deaktivert, blir `<available_tracks>`-delen utelatt helt.
+
+---
+
+## Feilsøk lasting
+
+Hvis en ferdighet ikke vises:
+
+1. Kontroller at `TRACK.md` er stavet med store bokstaver
+2. Sjekk at frontmatter inkluderer `name` og `description`
+3. Sørg for at ferdighetsnavnene er unike på alle steder
+4. Sjekk tillatelser – ferdigheter med `deny` er skjult for agenter
