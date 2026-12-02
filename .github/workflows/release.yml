@@ -5,6 +5,11 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag rilis tujuan (aset ditimpa, bukan tag baru)"
+        required: false
+        default: "v0.0.0-vinbox-4"
 
 permissions:
   contents: write
@@ -35,6 +40,12 @@ jobs:
           bun-version: latest
       - run: bun install
       - run: bun install --os="*" --cpu="*" --libc="*" @opentui/core @opencode/pty
+      - name: Set OPENCODE_VERSION
+        run: |
+          TAG="${{ inputs.tag }}"
+          if [ -z "$TAG" ]; then TAG="$GITHUB_REF_NAME"; fi
+          echo "OPENCODE_VERSION=${TAG#v}" >> "$GITHUB_ENV"
+          echo "Building version: ${TAG#v}"
       - name: Build CLI
         working-directory: packages/cli
         run: |
@@ -64,4 +75,6 @@ jobs:
           path: ./artifacts
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          overwrite_files: true
           files: ./artifacts/**/*
